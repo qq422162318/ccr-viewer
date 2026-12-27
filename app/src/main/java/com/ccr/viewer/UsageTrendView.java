@@ -26,6 +26,7 @@ public class UsageTrendView extends View {
     private final Paint axis = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final List<JSONObject> points = new ArrayList<>();
+    private final RectF barRect = new RectF();   // 复用，避免 onDraw 每帧分配 30 个对象
     private String metric = "requestCount";
 
     public UsageTrendView(Context context, AttributeSet attrs) {
@@ -59,6 +60,7 @@ public class UsageTrendView extends View {
         day.set(Calendar.MILLISECOND, 0);
         SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
         format.setTimeZone(TimeZone.getDefault());
+        SimpleDateFormat labelFmt = new SimpleDateFormat("MM/dd", Locale.US);   // 提出循环外，避免每次创建 30 个
         for (int i = 29; i >= 0; i--) {
             Calendar cursor = (Calendar) day.clone();
             cursor.add(Calendar.DAY_OF_YEAR, -i);
@@ -67,7 +69,7 @@ public class UsageTrendView extends View {
             if (point == null) point = new JSONObject();
             try {
                 point.put("bucket", bucket);
-                point.put("label", new SimpleDateFormat("MM/dd", Locale.US).format(cursor.getTime()));
+                point.put("label", labelFmt.format(cursor.getTime()));
             } catch (Exception ignore) { }
             points.add(point);
         }
@@ -92,8 +94,8 @@ public class UsageTrendView extends View {
             float value = point.optLong(metric, 0) / (float) max;
             float height = Math.max(dp(2), (bottom - top) * value);
             float x = left + i * slot + (slot - barWidth) / 2;
-            canvas.drawRoundRect(new RectF(x, bottom - height, x + barWidth, bottom),
-                    dp(2), dp(2), bar);
+            barRect.set(x, bottom - height, x + barWidth, bottom);
+            canvas.drawRoundRect(barRect, dp(2), dp(2), bar);
         }
         JSONObject first = points.get(0);
         JSONObject last = points.get(points.size() - 1);
