@@ -54,6 +54,7 @@ public class LoginFragment extends Fragment {
             go.setEnabled(false);
             go.setText("登录中…");
             CcrApi.auth(token, (ok, value, error) -> {
+                if (!isAdded()) return;   // 页面已销毁则不再碰旧控件
                 go.setEnabled(true);
                 go.setText("登录");
                 if (ok && getActivity() instanceof MainActivity) {

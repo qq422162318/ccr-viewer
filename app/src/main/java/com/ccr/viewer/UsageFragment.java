@@ -54,7 +54,10 @@ public class UsageFragment extends Fragment {
         CcrApi.rpc("getUsageStats", (ok, value, error) -> {
             if (!isAdded()) return;
             refresh.setEnabled(true);
-            if (!ok) { summary.setText("加载失败：" + error); return; }
+            if (!ok || !(value instanceof JSONObject)) {
+                summary.setText("加载失败：" + (error != null ? error : "返回数据格式异常"));
+                return;
+            }
             JSONObject o = (JSONObject) value;
             JSONArray series = o.optJSONArray("series");
             JSONObject t = totalsFor30Days(series);

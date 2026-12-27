@@ -22,6 +22,7 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /** 请求日志：分页 + 按 提供商/模型 过滤 + 点击查看详情（原生控件） */
 public class RequestsFragment extends Fragment {
@@ -37,6 +38,8 @@ public class RequestsFragment extends Fragment {
     private int totalPages = 1;
     private static final int PAGE_SIZE = 25;
     private boolean optionsLoaded = false;
+    /** 最近一次加载所用的筛选条件；用于忽略 setAdapter 后 Spinner 的自动回调（避免重复拉取） */
+    private String lastProv, lastMod;
 
     @Nullable
     @Override
@@ -74,7 +77,14 @@ public class RequestsFragment extends Fragment {
         private final int which;
         SimpleSelect(int which) { this.which = which; }
         @Override public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
-            if (optionsLoaded) { page = 1; load(); }
+            if (!optionsLoaded) return;
+            // populateOptions 里 setAdapter 会让 Spinner 自动回调一次（选中第 0 项），
+            // 筛选条件实际没变时忽略，避免每次进页面重复请求两遍
+            String prov = selectedText(providerSp);
+            String mod = selectedText(modelSp);
+            if (Objects.equals(prov, lastProv) && Objects.equals(mod, lastMod)) return;
+            page = 1;
+            load();
         }
         @Override public void onNothingSelected(AdapterView<?> p) { }
     }
@@ -87,6 +97,8 @@ public class RequestsFragment extends Fragment {
             filter.put("pageSize", PAGE_SIZE);
             String prov = selectedText(providerSp);
             String mod = selectedText(modelSp);
+            lastProv = prov;
+            lastMod = mod;
             if (prov != null) filter.put("provider", prov);
             if (mod != null) filter.put("model", mod);
         } catch (Exception ignore) { }
@@ -94,7 +106,10 @@ public class RequestsFragment extends Fragment {
         CcrApi.rpc("getRequestLogs", new JSONArray().put(filter), (ok, value, error) -> {
             if (!isAdded()) return;
             refresh.setEnabled(true);
-            if (!ok) { pageInfo.setText("加载失败：" + error); return; }
+            if (!ok || !(value instanceof JSONObject)) {
+                pageInfo.setText("加载失败：" + (error != null ? error : "返回数据格式异常"));
+                return;
+            }
             JSONObject o = (JSONObject) value;
             totalPages = Math.max(1, o.optInt("totalPages", 1));
             page = o.optInt("page", page);

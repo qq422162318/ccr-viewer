@@ -51,18 +51,21 @@ public class OverviewFragment extends Fragment {
 
         CcrApi.rpc("getGatewayStatus", (ok, value, error) -> {
             if (!isAdded()) return;
-            if (ok) statusText.setText(renderStatus((JSONObject) value));
-            else statusText.setText("网关状态加载失败：" + error);
+            if (ok && value instanceof JSONObject) statusText.setText(renderStatus((JSONObject) value));
+            else statusText.setText("网关状态加载失败：" + errText(error));
         });
         CcrApi.rpc("getProxyStatus", (ok, value, error) -> {
             if (!isAdded()) return;
-            if (ok) proxyText.setText(renderProxy((JSONObject) value));
-            else proxyText.setText("代理状态加载失败：" + error);
+            if (ok && value instanceof JSONObject) proxyText.setText(renderProxy((JSONObject) value));
+            else proxyText.setText("代理状态加载失败：" + errText(error));
         });
         CcrApi.rpc("getUsageStats", (ok, value, error) -> {
             if (!isAdded()) return;
             refresh.setEnabled(true);
-            if (!ok) { totalsText.setText("用量加载失败：" + error); return; }
+            if (!ok || !(value instanceof JSONObject)) {
+                totalsText.setText("用量加载失败：" + errText(error));
+                return;
+            }
             JSONObject o = (JSONObject) value;
             JSONArray series = o.optJSONArray("series");
             tokenTrend.setSeries(series);
@@ -73,6 +76,10 @@ public class OverviewFragment extends Fragment {
             totalsText.setText(renderTotals(o));
             recentText.setText(renderRecent(o));
         });
+    }
+
+    private static String errText(String error) {
+        return error == null || error.isEmpty() ? "返回数据格式异常" : error;
     }
 
     private JSONObject totalsFor30Days(JSONArray series) {
