@@ -1,0 +1,43 @@
+name: Build APK
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-debug-apk:
+    name: Build debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # gradle.properties 里的 aapt2 覆盖路径是 Termux 设备专用的，
+      # CI runner 上不存在；删掉让 AGP 回退到 Maven 下载的 x86_64 aapt2
+      - name: Drop Termux-only aapt2 override
+        run: sed -i '/android\.aapt2FromMavenOverride/d' gradle.properties
+
+      - name: Build with Gradle
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ccr-viewer-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
