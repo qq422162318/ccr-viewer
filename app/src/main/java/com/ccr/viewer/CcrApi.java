@@ -10,6 +10,8 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -38,7 +40,7 @@ public class CcrApi {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private static volatile String cookie = "";   // ccr_web_session=...（auth 后拿到）
-    private static volatile String token = "";    // 保存的访问令牌，供 401 后重登
+    private static volatile String token = "";    // 保存的访问令牌，供 401 后静默重登
 
     public static String getToken() { return token; }
     public static void setToken(String t) { token = t == null ? "" : t; }
@@ -51,7 +53,8 @@ public class CcrApi {
         EXEC.execute(() -> {
             try {
                 JSONObject body = new JSONObject().put("token", tk);
-                JSONObject resp = rawPost("/api/ccr/auth", body);
+                // 登录接口自身不触发 401 重登，避免无限递归
+                JSONObject resp = rawPost("/api/ccr/auth", body, false);
                 CrashLog.log("auth -> " + resp.optBoolean("ok") + " " + (resp.optBoolean("ok") ? "" : errMsg(resp)));
                 deliver(cb, resp.optBoolean("ok"), null, resp, resp.optBoolean("ok") ? null : errMsg(resp));
             } catch (Exception e) { CrashLog.log("auth EX " + e); deliver(cb, false, null, null, msg(e)); }
@@ -82,6 +85,15 @@ public class CcrApi {
     /* ---------- 内部 ---------- */
 
     private static JSONObject rawPost(String path, JSONObject body) throws Exception {
+        return rawPost(path, body, true);
+    }
+
+    /**
+     * @param allowReauth 遇 HTTP 401 且存有令牌时，用令牌静默重登一次并重试本请求
+     *                    （会话 Cookie 过期时用户无感）。登录端点传 false 避免无限递归。
+     *                    多线程同时 401 时可能各自重登一次，登录接口幂等，无害。
+     */
+    private static JSONObject rawPost(String path, JSONObject body, boolean allowReauth) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(BASE + path).openConnection();
         try {
             c.setRequestMethod("POST");
@@ -93,14 +105,35 @@ public class CcrApi {
             try (OutputStream os = c.getOutputStream()) {
                 os.write(body.toString().getBytes(StandardCharsets.UTF_8));
             }
-            // 捕获会话 Cookie（auth 响应头下发）
-            String sc = c.getHeaderField("Set-Cookie");
-            if (sc != null) cookie = sc.split(";")[0];
+            // 捕获会话 Cookie（auth 响应可能下发多个，setHeaderField 只能取到第一个）
+            for (Map.Entry<String, List<String>> h : c.getHeaderFields().entrySet()) {
+                String k = h.getKey();
+                if (k != null && "Set-Cookie".equalsIgnoreCase(k) && h.getValue() != null) {
+                    for (String sc : h.getValue()) {
+                        if (sc != null && !sc.isEmpty()) cookie = sc.split(";")[0];
+                    }
+                }
+            }
 
             int code = c.getResponseCode();
             InputStream is = code >= 400 ? c.getErrorStream() : c.getInputStream();
             String text = is == null ? "" : readAll(is);
-            if (code == 401) throw new Exception("登录已过期（HTTP 401），请重新登录");
+            if (code == 401) {
+                if (allowReauth && !token.isEmpty()) {
+                    try {
+                        JSONObject authResp = rawPost("/api/ccr/auth",
+                                new JSONObject().put("token", token), false);
+                        if (authResp.optBoolean("ok")) {
+                            return rawPost(path, body, false);
+                        }
+                    } catch (Exception ignore) {
+                        // 重登失败，落到下方统一报错
+                    }
+                }
+                // 优先透出服务端的具体原因（如“令牌无效”），而非笼统的“登录已过期”
+                String m = bodyErrMsg(text);
+                throw new Exception(m != null ? m : "登录已过期（HTTP 401），请重新登录");
+            }
             if (code >= 400) throw new Exception("HTTP " + code + (text.isEmpty() ? "" : "：" + text));
             return text.isEmpty() ? new JSONObject() : new JSONObject(text);
         } finally {
@@ -124,6 +157,17 @@ public class CcrApi {
             if (!m.isEmpty()) return m;
         }
         return "请求失败";
+    }
+
+    /** 从响应体提取 error.message；解析不出则返回 null */
+    private static String bodyErrMsg(String text) {
+        if (text == null || text.isEmpty()) return null;
+        try {
+            String m = errMsg(new JSONObject(text));
+            return "请求失败".equals(m) ? null : m;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private static String msg(Exception e) {
