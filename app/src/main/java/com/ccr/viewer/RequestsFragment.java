@@ -12,6 +12,7 @@ import android.widget.Button;
 import android.widget.ListView;
 import android.widget.Spinner;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -29,7 +30,7 @@ public class RequestsFragment extends Fragment {
 
     private ListView list;
     private Spinner providerSp, modelSp;
-    private Button prevBtn, nextBtn, refresh;
+    private Button prevBtn, nextBtn, refresh, purgeBtn;
     private TextView pageInfo;
     private ReqAdapter adapter;
     private final List<JSONObject> rows = new ArrayList<>();
@@ -56,6 +57,7 @@ public class RequestsFragment extends Fragment {
         prevBtn = v.findViewById(R.id.prevButton);
         nextBtn = v.findViewById(R.id.nextButton);
         refresh = v.findViewById(R.id.refreshButton);
+        purgeBtn = v.findViewById(R.id.purgeButton);
         pageInfo = v.findViewById(R.id.pageInfo);
         adapter = new ReqAdapter();
         list.setAdapter(adapter);
@@ -63,6 +65,7 @@ public class RequestsFragment extends Fragment {
         modelSp.setPopupBackgroundResource(R.drawable.bg_popup);
 
         refresh.setOnClickListener(x -> load());
+        purgeBtn.setOnClickListener(x -> confirmPurge());
         prevBtn.setOnClickListener(x -> { if (page > 1) { page--; load(); } });
         nextBtn.setOnClickListener(x -> { if (page < totalPages) { page++; load(); } });
         providerSp.setOnItemSelectedListener(new SimpleSelect(0));
@@ -146,6 +149,64 @@ public class RequestsFragment extends Fragment {
         if (o == null) return null;
         String s = o.toString();
         return "全部".equals(s) || s.isEmpty() ? null : s;
+    }
+
+    /* ---------------- 清理日志 ---------------- */
+
+    /**
+     * 清理：先跑一次 dry-run 把将删除的条数/文件数/字节数给用户看，确认后再真删。
+     * 服务端 purgeRequestLogs 删除 3 天前的请求日志、关联原始 trace 和已无人引用的
+     * 日志体文件；用量记录（usage-linked）不动。
+     */
+    private void confirmPurge() {
+        new AlertDialog.Builder(requireContext(), R.style.Theme_CCRViewer_Dialog)
+                .setTitle("清理日志数据")
+                .setMessage("将删除 3 天前的请求日志、关联的原始 trace 与无人引用的日志体文件（用量记录不受影响）。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("继续", (d, w) -> purge(true))
+                .show();
+    }
+
+    private void purge(boolean dryRun) {
+        purgeBtn.setEnabled(false);
+        JSONObject arg = new JSONObject();
+        try { arg.put("dryRun", dryRun); } catch (Exception ignore) { }
+        CcrApi.rpc("purgeRequestLogs", new JSONArray().put(arg), (ok, value, error) -> {
+            if (!isAdded()) return;
+            purgeBtn.setEnabled(true);
+            if (!ok || !(value instanceof JSONObject)) {
+                toast("清理失败：" + (error != null ? error : "返回数据格式异常"));
+                return;
+            }
+            JSONObject o = (JSONObject) value;
+            String summary = "日志 " + o.optLong("deletedRows", 0) + " 条 · 文件 "
+                    + o.optLong("deletedFiles", 0) + " 个 · 释放 "
+                    + humanBytes(o.optLong("freedBytes", 0))
+                    + (o.optInt("rawTraces", 0) > 0 ? " · trace " + o.optInt("rawTraces", 0) + " 条" : "");
+            if (dryRun) {
+                new AlertDialog.Builder(requireContext(), R.style.Theme_CCRViewer_Dialog)
+                        .setTitle("确认清理")
+                        .setMessage(summary + "\n\n确定删除？")
+                        .setNegativeButton("取消", null)
+                        .setPositiveButton("清理", (d, w) -> purge(false))
+                        .show();
+            } else {
+                toast("已清理：" + summary);
+                page = 1;
+                load();
+            }
+        });
+    }
+
+    private static String humanBytes(long n) {
+        if (n >= 1L << 30) return String.format("%.2f GB", n / (double) (1L << 30));
+        if (n >= 1L << 20) return String.format("%.2f MB", n / (double) (1L << 20));
+        if (n >= 1L << 10) return String.format("%.1f KB", n / (double) (1L << 10));
+        return n + " B";
+    }
+
+    private void toast(String s) {
+        Toast.makeText(requireContext(), s, Toast.LENGTH_SHORT).show();
     }
 
     private void showDetail(JSONObject r) {

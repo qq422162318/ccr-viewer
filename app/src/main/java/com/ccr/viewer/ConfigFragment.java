@@ -43,11 +43,22 @@ public class ConfigFragment extends Fragment {
             "Gemini Generate", "Gemini Interactions"
     };
 
+    /** 代理模式可选值（ccr 只认这两种） */
+    private static final String[] PROXY_MODES = {"gateway", "transparent"};
+    private static final String[] PROXY_MODE_LABELS = {"Gateway", "Transparent"};
+    /** 上游代理模式：none 不使用 / custom 自定义 / system 跟随系统 */
+    private static final String[] UPSTREAM_MODES = {"none", "custom", "system"};
+    private static final String[] UPSTREAM_MODE_LABELS = {"不使用", "自定义", "跟随系统"};
+
     private Spinner preferredSp;
     private CheckBox claudeCb, codexCb;
     private LinearLayout providerList;
     private TextView providersEmpty, providersTitle;
     private Button refresh, save, addProvider;
+    private CheckBox proxyEnabledCb, proxySystemProxyCb;
+    private EditText proxyHostEt, proxyPortEt, proxyUpstreamServerEt, proxyUpstreamPortEt,
+            proxyUpstreamUserEt, proxyUpstreamPassEt;
+    private Spinner proxyModeSp, proxyUpstreamModeSp;
     private JSONObject config;
     private boolean loading = false;
 
@@ -71,6 +82,25 @@ public class ConfigFragment extends Fragment {
         addProvider = v.findViewById(R.id.addProviderButton);
 
         preferredSp.setPopupBackgroundResource(R.drawable.bg_popup);
+
+        proxyEnabledCb = v.findViewById(R.id.proxyEnabledCb);
+        proxySystemProxyCb = v.findViewById(R.id.proxySystemProxyCb);
+        proxyHostEt = v.findViewById(R.id.proxyHostEt);
+        proxyPortEt = v.findViewById(R.id.proxyPortEt);
+        proxyUpstreamServerEt = v.findViewById(R.id.proxyUpstreamServerEt);
+        proxyUpstreamPortEt = v.findViewById(R.id.proxyUpstreamPortEt);
+        proxyUpstreamUserEt = v.findViewById(R.id.proxyUpstreamUserEt);
+        proxyUpstreamPassEt = v.findViewById(R.id.proxyUpstreamPassEt);
+        proxyModeSp = v.findViewById(R.id.proxyModeSp);
+        proxyUpstreamModeSp = v.findViewById(R.id.proxyUpstreamModeSp);
+        ArrayAdapter<String> pm = new ArrayAdapter<>(requireContext(), R.layout.item_spinner, PROXY_MODE_LABELS);
+        pm.setDropDownViewResource(R.layout.item_spinner_dropdown);
+        proxyModeSp.setAdapter(pm);
+        proxyModeSp.setPopupBackgroundResource(R.drawable.bg_popup);
+        ArrayAdapter<String> um = new ArrayAdapter<>(requireContext(), R.layout.item_spinner, UPSTREAM_MODE_LABELS);
+        um.setDropDownViewResource(R.layout.item_spinner_dropdown);
+        proxyUpstreamModeSp.setAdapter(um);
+        proxyUpstreamModeSp.setPopupBackgroundResource(R.drawable.bg_popup);
 
         refresh.setOnClickListener(x -> load());
         save.setOnClickListener(x -> saveConfig());
@@ -120,6 +150,35 @@ public class ConfigFragment extends Fragment {
 
         providersTitle.setText("提供商 · " + providers.length());
         renderProviders(providers);
+        renderProxy();
+    }
+
+    /** 把 config.proxy 填进界面 */
+    private void renderProxy() {
+        if (config == null) return;
+        JSONObject proxy = config.optJSONObject("proxy");
+        boolean enabled = proxy != null && proxy.optBoolean("enabled", false);
+        proxyEnabledCb.setChecked(enabled);
+        proxySystemProxyCb.setChecked(proxy != null && proxy.optBoolean("systemProxy", false));
+        proxyHostEt.setText(proxy == null ? "127.0.0.1" : proxy.optString("host", "127.0.0.1"));
+        int port = proxy == null ? 7890 : proxy.optInt("port", 7890);
+        proxyPortEt.setText(String.valueOf(port));
+        String mode = proxy == null ? "gateway" : proxy.optString("mode", "gateway");
+        int mi = 0;
+        for (int i = 0; i < PROXY_MODES.length; i++) if (PROXY_MODES[i].equals(mode)) { mi = i; break; }
+        proxyModeSp.setSelection(mi);
+
+        JSONObject upstream = proxy == null ? null : proxy.optJSONObject("upstream");
+        String um = upstream == null ? "none" : upstream.optString("mode", "none");
+        int ui = 0;
+        for (int i = 0; i < UPSTREAM_MODES.length; i++) if (UPSTREAM_MODES[i].equals(um)) { ui = i; break; }
+        proxyUpstreamModeSp.setSelection(ui);
+        JSONObject custom = upstream == null ? null : upstream.optJSONObject("custom");
+        proxyUpstreamServerEt.setText(custom == null ? "" : custom.optString("server", ""));
+        int uport = custom == null ? 0 : custom.optInt("port", 0);
+        proxyUpstreamPortEt.setText(uport > 0 ? String.valueOf(uport) : "");
+        proxyUpstreamUserEt.setText(custom == null ? "" : custom.optString("username", ""));
+        proxyUpstreamPassEt.setText(custom == null ? "" : custom.optString("password", ""));
     }
 
     private void renderProviders(JSONArray providers) {
@@ -274,6 +333,14 @@ public class ConfigFragment extends Fragment {
                     .put("type", proto));
         } catch (Exception ignore) { }
         return arr;
+    }
+
+    /** 端口文本 -> 1..65535，非法返回 0 */
+    private static int parsePort(String text) {
+        try {
+            int n = Integer.parseInt(text == null ? "" : text.trim());
+            return (n >= 1 && n <= 65535) ? n : 0;
+        } catch (Exception e) { return 0; }
     }
 
     private JSONArray parseModels(String text) {
@@ -451,6 +518,30 @@ public class ConfigFragment extends Fragment {
                 JSONObject cx = builtIn.optJSONObject("codex");
                 if (cx != null) cx.put("enabled", codexCb.isChecked());
             }
+            // 代理：整体沿用原对象，只改界面上的这些字段
+            JSONObject proxy = config.optJSONObject("proxy");
+            if (proxy == null) proxy = new JSONObject();
+            proxy.put("enabled", proxyEnabledCb.isChecked());
+            proxy.put("systemProxy", proxySystemProxyCb.isChecked());
+            String host = proxyHostEt.getText().toString().trim();
+            if (!host.isEmpty()) proxy.put("host", host);
+            int port = parsePort(proxyPortEt.getText().toString());
+            if (port > 0) proxy.put("port", port);
+            proxy.put("mode", PROXY_MODES[Math.max(0, proxyModeSp.getSelectedItemPosition())]);
+
+            JSONObject upstream = proxy.optJSONObject("upstream");
+            if (upstream == null) upstream = new JSONObject();
+            upstream.put("mode", UPSTREAM_MODES[Math.max(0, proxyUpstreamModeSp.getSelectedItemPosition())]);
+            JSONObject custom = upstream.optJSONObject("custom");
+            if (custom == null) custom = new JSONObject();
+            custom.put("server", proxyUpstreamServerEt.getText().toString().trim());
+            int uport = parsePort(proxyUpstreamPortEt.getText().toString());
+            if (uport > 0) custom.put("port", uport);
+            custom.put("username", proxyUpstreamUserEt.getText().toString().trim());
+            custom.put("password", proxyUpstreamPassEt.getText().toString());
+            upstream.put("custom", custom);
+            proxy.put("upstream", upstream);
+            config.put("proxy", proxy);
         } catch (Exception e) {
             toast("保存失败：" + e.getMessage());
             return;
