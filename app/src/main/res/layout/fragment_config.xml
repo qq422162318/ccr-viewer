@@ -124,41 +124,7 @@
                 android:paddingEnd="10dp"
                 android:paddingTop="4dp"
                 android:paddingBottom="10dp">
-                <CheckBox
-                    android:id="@+id/proxyEnabledCb"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="启用代理"
-                    android:textColor="#E5E7EB"
-                    android:buttonTint="#2DD4BF" />
-                <CheckBox
-                    android:id="@+id/proxySystemProxyCb"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="设为系统代理"
-                    android:textColor="#E5E7EB"
-                    android:buttonTint="#2DD4BF" />
-                <TextView style="@style/DialogLabel" android:text="代理模式" />
-                <Spinner
-                    android:id="@+id/proxyModeSp"
-                    android:layout_width="match_parent"
-                    android:layout_height="44dp"
-                    android:layout_marginTop="6dp"
-                    android:background="@drawable/bg_input"
-                    android:paddingStart="8dp" />
-                <TextView style="@style/DialogLabel" android:text="监听地址" />
-                <EditText
-                    android:id="@+id/proxyHostEt"
-                    style="@style/DialogInput"
-                    android:hint="127.0.0.1"
-                    android:inputType="textUri" />
-                <TextView style="@style/DialogLabel" android:text="监听端口" />
-                <EditText
-                    android:id="@+id/proxyPortEt"
-                    style="@style/DialogInput"
-                    android:hint="7890"
-                    android:inputType="number" />
-                <TextView style="@style/DialogLabel" android:text="上游代理模式" />
+                <TextView style="@style/DialogLabel" android:text="代理来源" />
                 <Spinner
                     android:id="@+id/proxyUpstreamModeSp"
                     android:layout_width="match_parent"
@@ -166,26 +132,33 @@
                     android:layout_marginTop="6dp"
                     android:background="@drawable/bg_input"
                     android:paddingStart="8dp" />
-                <TextView style="@style/DialogLabel" android:text="上游代理地址" />
-                <EditText
-                    android:id="@+id/proxyUpstreamServerEt"
-                    style="@style/DialogInput"
-                    android:hint="127.0.0.1" />
-                <TextView style="@style/DialogLabel" android:text="上游代理端口" />
-                <EditText
-                    android:id="@+id/proxyUpstreamPortEt"
-                    style="@style/DialogInput"
-                    android:hint="10809"
-                    android:inputType="number" />
-                <TextView style="@style/DialogLabel" android:text="上游用户名（可空）" />
-                <EditText
-                    android:id="@+id/proxyUpstreamUserEt"
-                    style="@style/DialogInput" />
-                <TextView style="@style/DialogLabel" android:text="上游密码（可空）" />
-                <EditText
-                    android:id="@+id/proxyUpstreamPassEt"
-                    style="@style/DialogInput"
-                    android:inputType="textVisiblePassword" />
+                <LinearLayout
+                    android:id="@+id/proxyCustomGroup"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+                    <TextView style="@style/DialogLabel" android:text="代理服务器" />
+                    <EditText
+                        android:id="@+id/proxyUpstreamServerEt"
+                        style="@style/DialogInput"
+                        android:hint="127.0.0.1" />
+                    <TextView style="@style/DialogLabel" android:text="端口" />
+                    <EditText
+                        android:id="@+id/proxyUpstreamPortEt"
+                        style="@style/DialogInput"
+                        android:hint="7890"
+                        android:inputType="number" />
+                    <TextView style="@style/DialogLabel" android:text="用户名（可空）" />
+                    <EditText
+                        android:id="@+id/proxyUpstreamUserEt"
+                        style="@style/DialogInput" />
+                    <TextView style="@style/DialogLabel" android:text="密码（可空）" />
+                    <EditText
+                        android:id="@+id/proxyUpstreamPassEt"
+                        style="@style/DialogInput"
+                        android:inputType="textVisiblePassword" />
+                </LinearLayout>
             </LinearLayout>
 
             <LinearLayout
